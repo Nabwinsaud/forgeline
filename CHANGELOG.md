@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.1](https://github.com/Nabwinsaud/forgeline/compare/v0.5.0...v0.5.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **packs:** keep a hand-written reviewer instead of overwriting it ([#47](https://github.com/Nabwinsaud/forgeline/issues/47)) ([93ef155](https://github.com/Nabwinsaud/forgeline/commit/93ef15509738cb949513edc9439dbad4f210d0d7))
+
 ## [0.5.0](https://github.com/Nabwinsaud/forgeline/compare/v0.4.0...v0.5.0) (2026-11-27)
 
 
