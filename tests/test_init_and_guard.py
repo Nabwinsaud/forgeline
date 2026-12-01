@@ -59,6 +59,28 @@ class PackTest(unittest.TestCase):
         self.assertNotIn("pack:money", (repo / ".factory" / "domain.md").read_text())
         self.assertFalse((repo / ".factory" / "reviewers" / "money-rules.md").exists())
 
+    def test_pack_keeps_a_hand_written_reviewer_with_the_same_name(self):
+        from helpers import make_repo
+        from forgeline import packs
+        from forgeline.util import load_json, write_json
+        repo = make_repo("packs-own-reviewer", gate="step() { :; }\nprintf '\\ngate: all checks passed\\n'")
+        f = repo / ".factory"
+        (f / "reviewers").mkdir(exist_ok=True)
+        (f / "reviewers" / "money-rules.md").write_text("khata-specific money reviewer\n")
+        cfg = load_json(f / "config.json")
+        cfg["domain_reviewers"] = [{"name": "money-rules", "prompt": "reviewers/money-rules.md", "model": "sonnet"}]
+        write_json(f / "config.json", cfg)
+
+        res = packs.add("money")
+        self.assertEqual(res["kept"], ["reviewers/money-rules.md"])
+        self.assertEqual((f / "reviewers" / "money-rules.md").read_text(), "khata-specific money reviewer\n")
+        self.assertEqual(load_json(f / "config.json")["domain_reviewers"], cfg["domain_reviewers"])
+        self.assertIn("<!-- pack:money -->", (f / "domain.md").read_text())
+
+        packs.remove("money")  # removing the pack leaves the hand-written reviewer alone
+        self.assertTrue((f / "reviewers" / "money-rules.md").exists())
+        self.assertEqual(load_json(f / "config.json")["domain_reviewers"], cfg["domain_reviewers"])
+
     def test_pack_from_a_folder(self):
         from helpers import make_repo
         from forgeline import packs

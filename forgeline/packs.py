@@ -100,8 +100,17 @@ def add(source: str) -> dict:
             changed.append("checks.sh")
 
         rev = meta.get("reviewer")
+        kept = []
         if rev and (src / "reviewer.md").exists():
             rname = re.sub(r"[^a-z0-9-]", "-", rev.get("name", name).lower())
+            cfg = load_json(ddir / "config.json")
+            mine = [r for r in cfg.get("domain_reviewers", []) if r.get("name") == rname and r.get("pack") != name]
+            if mine or ((ddir / "reviewers" / f"{rname}.md").exists()
+                        and not any(r.get("pack") == name for r in cfg.get("domain_reviewers", []))):
+                # a reviewer with this name was written by hand: it knows this repo better than the pack
+                kept.append(f"reviewers/{rname}.md")
+                rev = None
+        if rev and (src / "reviewer.md").exists():
             (ddir / "reviewers").mkdir(exist_ok=True)
             shutil.copy2(src / "reviewer.md", ddir / "reviewers" / f"{rname}.md")
             cfg_path = ddir / "config.json"
@@ -113,7 +122,7 @@ def add(source: str) -> dict:
             write_json(cfg_path, cfg)
             changed += [f"reviewers/{rname}.md", "config.json"]
 
-        return {"pack": name, "description": meta.get("description", ""), "changed": changed,
+        return {"pack": name, "description": meta.get("description", ""), "changed": changed, "kept": kept,
                 "checks": (src / "checks.sh").read_text() if (src / "checks.sh").exists() else ""}
     finally:
         if tmp:
