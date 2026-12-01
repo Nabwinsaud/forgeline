@@ -346,3 +346,31 @@ class SafeMergeTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UsageLimitTest(unittest.TestCase):
+    def test_quota_message_pauses_the_factory_without_using_an_attempt(self):
+        from forgeline import runner
+        make_repo("quota")
+        add_ticket("Add hello")
+        trackers.pull()
+        calls = []
+
+        def out_of_quota(task, prompt, role, tools, rcfg):
+            calls.append(task["agent"])
+            return "You've hit your 5-hour limit · resets 9:45pm", {}
+
+        old = runner.RUNNERS["claude"]
+        runner.RUNNERS["claude"] = out_of_quota
+        logs = []
+        try:
+            runner.loop("claude", pull=False, max_ticks=5, log=logs.append)
+        finally:
+            runner.RUNNERS["claude"] = old
+        job = state.all_jobs()[0]
+        self.assertEqual(calls, ["intake"])          # stopped after the first quota reply
+        self.assertEqual(job["status"], "active")    # not blocked
+        self.assertIsNone(job.get("lock"))
+        self.assertEqual(job["attempts"].get("intake", 0), 0)
+        self.assertEqual(job["history"], [])
+        self.assertTrue(any("usage limit" in m for m in logs), logs)

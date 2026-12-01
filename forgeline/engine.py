@@ -193,6 +193,20 @@ def _run_scripts(job: dict) -> dict:
 
 # ---------------------------------------------------------------- completion
 
+def release(job_id: str) -> dict:
+    """Undo a claim that never really ran (e.g. the agent CLI was out of quota): drop the lock,
+    the partial results and the attempt it took, so the next dispatch starts the stage cleanly."""
+    job = state.load(job_id)
+    lock = job.get("lock")
+    if lock:
+        for a in lock["agents"]:
+            state.result_path(job_id, lock["stage"], lock["attempt"], a["name"]).unlink(missing_ok=True)
+        job["attempts"][lock["stage"]] = max(0, lock["attempt"] - 1)
+        job["lock"] = None
+        state.save(job)
+    return job
+
+
 def complete(job_id: str) -> dict:
     job = state.load(job_id)
     lock = job.get("lock")
