@@ -79,6 +79,15 @@ def _codex(task: dict, prompt: str, role: str, tools: str, rcfg: dict) -> tuple[
 
 RUNNERS = {"claude": _claude, "codex": _codex}
 
+# The agent CLI answered with a quota message instead of doing the task. That's not the agent
+# failing, so it must not use up an attempt: the factory pauses and the job resumes later.
+LIMIT_RE = re.compile(r"(hit your [\w -]{0,20}limit|usage limit (reached|exceeded)|rate limit reached|"
+                      r"out of (credits|quota)|quota exceeded)", re.I)
+
+
+class UsageLimit(FactoryError):
+    pass
+
 
 def run_task(task: dict, runner: str) -> None:
     rcfg = config.factory_config().get("runner", {})
@@ -93,6 +102,8 @@ def run_task(task: dict, runner: str) -> None:
     result_path = Path(task["result_path"])
     if result_path.exists():
         data = load_json(result_path)
+    elif not _extract_json(final) and LIMIT_RE.search(final or ""):
+        raise UsageLimit((final or "").strip()[:200])
     else:
         data = _extract_json(final) or {"status": "fail", "summary": "agent returned no result JSON",
                                          "raw": (final or "")[-4000:]}
@@ -103,12 +114,16 @@ def run_task(task: dict, runner: str) -> None:
 
 def _run_group(tasks: list[dict], runner: str, log) -> None:
     parallel = tasks[0].get("parallel") and len(tasks) > 1
-    if parallel:
-        with ThreadPoolExecutor(max_workers=len(tasks)) as ex:
-            list(ex.map(lambda t: _safe(t, runner, log), tasks))
-    else:
-        for t in tasks:
-            _safe(t, runner, log)
+    try:
+        if parallel:
+            with ThreadPoolExecutor(max_workers=len(tasks)) as ex:
+                list(ex.map(lambda t: _safe(t, runner, log), tasks))
+        else:
+            for t in tasks:
+                _safe(t, runner, log)
+    except UsageLimit:
+        engine.release(tasks[0]["job"])  # hand the attempt back; nothing was really tried
+        raise
     try:
         job = engine.complete(tasks[0]["job"])
         log(f"{job['id']}: {tasks[0]['stage']} -> {job['stage']} ({job['status']})")
@@ -120,6 +135,8 @@ def _safe(task, runner, log):
     log(f"{task['job']}: {task['stage']}#{task['attempt']} {task['agent']} ({task['model']}) ...")
     try:
         run_task(task, runner)
+    except UsageLimit:
+        raise
     except Exception as e:  # a crashed agent is a failed result, never a crashed factory
         write_json(Path(task["result_path"]), {"status": "fail", "summary": f"runner error: {e}"})
 
@@ -147,7 +164,12 @@ def loop(runner: str | None = None, once: bool = False, max_ticks: int = 500, po
         groups: dict[tuple, list] = {}
         for t in tasks:
             groups.setdefault((t["job"], t["stage"]), []).append(t)
-        with ThreadPoolExecutor(max_workers=workers) as ex:
-            list(ex.map(lambda g: _run_group(g, runner, log), groups.values()))
+        try:
+            with ThreadPoolExecutor(max_workers=workers) as ex:
+                list(ex.map(lambda g: _run_group(g, runner, log), groups.values()))
+        except UsageLimit as e:
+            log(f"paused: the agent CLI hit a usage limit ({e}). No attempts were used. "
+                "Run `forgeline run` again after it resets.")
+            return
         if once:
             return
