@@ -181,6 +181,8 @@ def cmd_pack(a):
     elif a.sub == "add":
         res = packs_mod.add(a.source)
         print(f"added pack {res['pack']}: {', '.join(res['changed'])}")
+        for k in res.get("kept", []):
+            print(f"kept your own {k}: a reviewer with that name already exists, so the pack's one was not installed")
         if res["checks"]:
             print("\nThis pack adds to your gate (.factory/checks.sh). Review it:\n")
             print("  " + res["checks"].strip().replace("\n", "\n  "))
