@@ -95,7 +95,7 @@ describe("engine", () => {
     expect(out.components[0]).toMatchObject({ lang: "go", area: "backend" });
     expect(readJson(join(dir, ".factory", "config.json")).policy).toBeDefined();
     expect(preflight(dir).hasFactory).toBe(true);
-  });
+  }, 30_000); // runs the Python engine; slow CI machines need more than the 5s default
 });
 
 describe("git account check", () => {
