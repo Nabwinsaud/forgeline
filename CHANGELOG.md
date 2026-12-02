@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.6.0](https://github.com/Nabwinsaud/forgeline/compare/v0.5.1...v0.6.0) (2026-12-02)
+
+
+### Features
+
+* a sturdier runner: retries, one runner per repo, budget cap, cheaper re-reviews, approve from the PR ([#52](https://github.com/Nabwinsaud/forgeline/issues/52)) ([a2f5153](https://github.com/Nabwinsaud/forgeline/commit/a2f51532a85835494582e1e6f7a2cede28050bb8))
+* skills reach headless agents; add grill, lean-change, diagnosing-bugs ([#51](https://github.com/Nabwinsaud/forgeline/issues/51)) ([9e1baf4](https://github.com/Nabwinsaud/forgeline/commit/9e1baf49b8ded2a90804b9bd91c92386079b4fef))
+
+
+### Bug Fixes
+
+* **runner:** pause on a usage-limit reply instead of failing the stage ([#49](https://github.com/Nabwinsaud/forgeline/issues/49)) ([c4b5d40](https://github.com/Nabwinsaud/forgeline/commit/c4b5d4099a45821fe941b9c7fe73af21eb35e872))
+
 ## [0.5.1](https://github.com/Nabwinsaud/forgeline/compare/v0.5.0...v0.5.1) (2026-12-01)
 
 
