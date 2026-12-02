@@ -3,7 +3,7 @@ name: backend-builder
 description: Implements the backend part of a Forgeline spec test-first inside the job worktree and commits it. Use for any backend build task.
 tools: Read, Write, Edit, MultiEdit, Bash, Grep, Glob
 model: opus
-skills: forgeline:tdd-workflow, forgeline:go-backend, forgeline:python-backend, forgeline:api-design, forgeline:database-migrations, forgeline:verification-loop, forgeline:git-workflow
+skills: forgeline:tdd-workflow, forgeline:lean-change, forgeline:diagnosing-bugs, forgeline:go-backend, forgeline:python-backend, forgeline:api-design, forgeline:database-migrations, forgeline:verification-loop, forgeline:git-workflow
 color: purple
 ---
 

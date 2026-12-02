@@ -16,7 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import compose, config, engine, state, trackers
-from .util import FactoryError, load_json, run as sh, write_json
+from .util import PLUGIN_ROOT, FactoryError, load_json, run as sh, write_json
 
 
 def _frontmatter(path: Path) -> dict:
@@ -30,6 +30,33 @@ def _frontmatter(path: Path) -> dict:
             k, v = line.split(":", 1)
             meta[k.strip()] = v.strip()
     return meta
+
+
+# Stack skills only help when the repo uses that stack; everything else applies to any repo.
+STACK_SKILLS = {"go-backend": "go", "python-backend": "python", "react-frontend": "node"}
+
+
+def skills_text(names: str, cwd: str | Path | None) -> str:
+    """The SKILL.md bodies an agent's `skills:` line asks for, for runners that can't load skills.
+
+    Claude Code subagents get their skills preloaded from frontmatter. Headless `claude -p` and
+    `codex exec` don't, so without this their agents never saw tdd-workflow, code-review-checklist
+    and the rest.
+    """
+    from . import init
+    stacks = set()
+    if cwd:
+        stacks = {c.get("lang") for c in init.detect(Path(cwd))} if Path(cwd).exists() else set()
+    parts = []
+    for raw in names.split(","):
+        name = raw.strip().split(":")[-1]
+        path = PLUGIN_ROOT / "skills" / name / "SKILL.md"
+        if not name or not path.exists():
+            continue
+        if name in STACK_SKILLS and stacks and STACK_SKILLS[name] not in stacks:
+            continue
+        parts.append(f"### Skill: {name}\n" + compose._strip_frontmatter(path.read_text()).strip())
+    return ("## Skills you follow\n\n" + "\n\n".join(parts)) if parts else ""
 
 
 def _extract_json(text: str) -> dict | None:
@@ -95,7 +122,11 @@ def run_task(task: dict, runner: str) -> None:
     if task.get("role_path"):
         rp = Path(task["role_path"])
         role_text = compose._strip_frontmatter(rp.read_text())
-        tools = _frontmatter(rp).get("tools", "")
+        meta = _frontmatter(rp)
+        tools = meta.get("tools", "")
+        skills = skills_text(meta.get("skills", ""), task.get("cwd"))
+        if skills:
+            role_text = role_text.rstrip() + "\n\n" + skills
     prompt = Path(task["brief_path"]).read_text()
     final, usage = RUNNERS[runner](task, prompt, role_text, tools, rcfg)
 

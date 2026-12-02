@@ -374,3 +374,34 @@ class UsageLimitTest(unittest.TestCase):
         self.assertEqual(job["attempts"].get("intake", 0), 0)
         self.assertEqual(job["history"], [])
         self.assertTrue(any("usage limit" in m for m in logs), logs)
+
+
+class HeadlessSkillsTest(unittest.TestCase):
+    def test_headless_agents_get_their_skills_filtered_by_stack(self):
+        from forgeline import runner
+        from forgeline.util import AGENTS_DIR
+        repo = make_repo("skills")  # a Go backend
+        names = runner._frontmatter(AGENTS_DIR / "backend-builder.md")["skills"]
+        text = runner.skills_text(names, repo)
+        for want in ("tdd-workflow", "lean-change", "diagnosing-bugs", "go-backend", "verification-loop"):
+            self.assertIn(f"### Skill: {want}", text)
+        self.assertNotIn("### Skill: python-backend", text)  # not a Python repo
+        self.assertNotIn("name: tdd-workflow", text)       # frontmatter stripped
+
+        seen = {}
+
+        def fake(task, prompt, role, tools, rcfg):
+            seen["role"] = role
+            return '{"status": "pass", "summary": "ok"}', {}
+
+        (repo / "go.brief").write_text("brief")
+        task = {"role_path": str(AGENTS_DIR / "code-reviewer.md"), "brief_path": str(repo / "go.brief"),
+                "result_path": str(repo / "r.json"), "cwd": str(repo)}
+        old = runner.RUNNERS["claude"]
+        runner.RUNNERS["claude"] = fake
+        try:
+            runner.run_task(task, "claude")
+        finally:
+            runner.RUNNERS["claude"] = old
+        self.assertIn("### Skill: code-review-checklist", seen["role"])
+        self.assertIn("### Skill: lean-change", seen["role"])

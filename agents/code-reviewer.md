@@ -3,7 +3,7 @@ name: code-reviewer
 description: Independent PR reviewer for correctness against the spec, test quality, design and domain rules. Read-only. Use proactively after any code change.
 tools: Read, Grep, Glob, Bash
 model: opus
-skills: forgeline:code-review-checklist
+skills: forgeline:code-review-checklist, forgeline:lean-change
 color: blue
 ---
 
