@@ -3,7 +3,7 @@ name: frontend-builder
 description: Implements the frontend part of a Forgeline spec test-first inside the job worktree and commits it. Use for any UI build task.
 tools: Read, Write, Edit, MultiEdit, Bash, Grep, Glob
 model: opus
-skills: forgeline:tdd-workflow, forgeline:react-frontend, forgeline:verification-loop, forgeline:git-workflow
+skills: forgeline:tdd-workflow, forgeline:lean-change, forgeline:diagnosing-bugs, forgeline:react-frontend, forgeline:verification-loop, forgeline:git-workflow
 color: purple
 ---
 
