@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import datetime as _dt
 
-from . import compose, config, scripts, state, trackers
+from . import compose, config, policy, scripts, state, trackers
 from .util import FactoryError, load_json, now, parse_time
 
 VALID_STATUSES = {"pass", "fail", "changes_requested", "needs_human", "reject", "skip", "pending"}
@@ -51,7 +51,51 @@ def agents_for(job: dict, sdef: dict) -> list[dict]:
     if sdef.get("include_domain_reviewers"):
         for r in dcfg.get("domain_reviewers", []):
             out.append({"name": f"domain-{r['name']}", "domain": r})
+        out = _only_reviewers_who_objected(job, sdef, out)
     return out
+
+
+def _only_reviewers_who_objected(job: dict, sdef: dict, agents: list[dict]) -> list[dict]:
+    """On a review re-run, skip reviewers who passed last time, if someone else sent it back.
+
+    If every reviewer passed last time (the approver or merge sent it back), everyone runs again.
+    """
+    prev = job["attempts"].get(sdef["id"], 0)
+    if not prev or not policy.effective(job).get("rerun_only_failed_reviewers", True):
+        return agents
+    status = {a["name"]: (load_json(state.result_path(job["id"], sdef["id"], prev, a["name"]), {}) or {}).get("status")
+              for a in agents}
+    if all(s in ("pass", "skip") for s in status.values()):
+        return agents
+    return [a for a in agents if status[a["name"]] not in ("pass", "skip")]
+
+
+def job_cost(job: dict) -> float:
+    return sum(((h.get("data") or {}).get("usage") or {}).get("cost_usd", 0) or 0 for h in job["history"])
+
+
+def _over_budget(job: dict) -> bool:
+    cap = policy.effective(job).get("max_cost_usd")
+    if not cap:
+        return False
+    spent, budget = job_cost(job), job.get("budget_usd", cap)
+    if spent < budget:
+        return False
+    job["paused_for"] = "budget"
+    _transition(job, job["stage"], "awaiting_human",
+                f"budget: spent ${spent:.2f} of ${budget:.2f}. `forgeline human {job['id']} approve` "
+                f"adds another ${cap:.2f}, or reject it.")
+    state.save(job)
+    return True
+
+
+def reclaim_orphans(owner: str) -> None:
+    """Jobs still locked by a runner that died: make their locks stale now, not in 90 minutes."""
+    for job in state.all_jobs():
+        lock = job.get("lock") or {}
+        if str(lock.get("owner", "")).startswith("runner:") and lock["owner"] != owner:
+            lock["at"] = "1970-01-01T00:00:00+00:00"
+            state.save(job)
 
 
 def max_attempts(sdef: dict) -> int:
@@ -71,7 +115,7 @@ def _missing_agents(job: dict, lock: dict) -> list[dict]:
             if not state.result_path(job["id"], lock["stage"], lock["attempt"], a["name"]).exists()]
 
 
-def dispatch(limit: int | None = None) -> list[dict]:
+def dispatch(limit: int | None = None, owner: str | None = None) -> list[dict]:
     """Advance every active job as far as scripts allow, then hand out agent tasks.
 
     Returns a list of task dicts for the orchestrator to run as subagents.
@@ -93,6 +137,8 @@ def dispatch(limit: int | None = None) -> list[dict]:
             elif _lock_stale(lock):
                 tasks.extend(_tasks(job, lock, missing))  # re-hand-out only what is missing
                 job["lock"]["at"] = now()
+                if owner:
+                    job["lock"]["owner"] = owner
                 state.save(job)
                 in_flight += 1
                 continue
@@ -109,8 +155,13 @@ def dispatch(limit: int | None = None) -> list[dict]:
         sdef = stage_def(job["stage"])
         if sdef["kind"] == "script":
             continue  # pending script (e.g. waiting for deploy); try again next tick
+        if _over_budget(job):
+            continue
         lock = _claim(job, sdef)
         if lock:
+            if owner:
+                lock["owner"] = owner
+                state.save(job)
             tasks.extend(_tasks(job, lock, lock["agents"]))
             in_flight += 1
     return tasks
@@ -287,6 +338,7 @@ def _transition(job: dict, from_stage: str, to: str, reason: str) -> None:
     if to in ("blocked", "awaiting_human", "rejected", "complete"):
         job["status"] = to
         job["paused_stage"] = from_stage
+        job["paused_at"] = now()
         job["status_reason"] = (reason or "")[:2000]
     job["stage"] = to
     trackers.on_enter(job, to, reason)
@@ -320,7 +372,11 @@ def human(job_id: str, decision: str, stage: str | None = None, note: str = "") 
         raise FactoryError(f"{job_id} is {job['status']}, not waiting on a human")
     paused = job.get("paused_stage")
     _record(job, "human", 0, decision, note or decision, {"by": "human"})
-    if decision == "approve":
+    if decision == "approve" and job.pop("paused_for", None) == "budget":
+        cap = policy.effective(job).get("max_cost_usd") or 0
+        job["budget_usd"] = round(job_cost(job) + cap, 2)
+        job.update(status="active", stage=paused, lock=None)
+    elif decision == "approve":
         if paused == "merge":
             job["human_merge_approved"] = True  # policy override, recorded in history
             nxt = "merge"
@@ -328,8 +384,10 @@ def human(job_id: str, decision: str, stage: str | None = None, note: str = "") 
             nxt = stage_def(paused)["on"].get("pass", paused)
         job.update(status="active", stage=nxt, lock=None)
     elif decision == "reject":
+        job.pop("paused_for", None)
         job.update(status="rejected", stage="rejected", lock=None)
     elif decision == "retry":
+        job.pop("paused_for", None)
         target = stage or paused
         job["attempts"][target] = 0
         job.update(status="active", stage=target, lock=None)

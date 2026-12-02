@@ -405,3 +405,101 @@ class HeadlessSkillsTest(unittest.TestCase):
             runner.RUNNERS["claude"] = old
         self.assertIn("### Skill: code-review-checklist", seen["role"])
         self.assertIn("### Skill: lean-change", seen["role"])
+
+
+class RobustRunnerTest(unittest.TestCase):
+    def test_review_rerun_only_asks_the_reviewer_who_objected(self):
+        make_repo("rerun")
+        add_ticket("Say hello")
+        trackers.pull()
+        crew = Crew(script={("review", 1, "code-reviewer"): ("changes_requested", {"findings": [{"issue": "x"}]})})
+        crew.run_until_idle()
+        self.assertIn(("review", 2, "code-reviewer"), crew.seen)
+        self.assertNotIn(("review", 2, "security-reviewer"), crew.seen)
+        self.assertNotIn(("review", 2, "domain-business-rules"), crew.seen)
+        self.assertEqual(state.all_jobs()[0]["status"], "complete")
+
+    def test_everyone_reviews_again_when_the_approver_sent_it_back(self):
+        make_repo("rerun-all")
+        add_ticket("Say hello")
+        trackers.pull()
+        crew = Crew(script={("approve", 1, "approver"): ("changes_requested", {"findings": [{"issue": "y"}]})})
+        crew.run_until_idle()
+        self.assertIn(("review", 2, "security-reviewer"), crew.seen)
+
+    def test_budget_cap_pauses_and_approve_adds_more(self):
+        make_repo("budget", policy={"max_cost_usd": 0.05})
+        add_ticket("Say hello")
+        job_id = trackers.pull()[0]["id"]
+        Crew().run_until_idle()
+        job = state.load(job_id)
+        self.assertEqual((job["status"], job.get("paused_for")), ("awaiting_human", "budget"))
+        self.assertIn("budget: spent", job["status_reason"])
+        stage = job["paused_stage"]
+        job = engine.human(job_id, "approve")
+        self.assertEqual((job["status"], job["stage"]), ("active", stage))
+        self.assertGreater(job["budget_usd"], 0.05)
+
+    def test_transient_api_error_retries_the_same_attempt(self):
+        from forgeline import runner
+        repo = make_repo("transient")
+        (repo / "b.md").write_text("brief")
+        replies = iter(["API Error: 529 Overloaded", '{"status": "pass", "summary": "done"}'])
+        calls = []
+
+        def flaky(task, prompt, role, tools, rcfg):
+            calls.append(1)
+            return next(replies), {}
+
+        old, old_backoff = runner.RUNNERS["claude"], runner.BACKOFF_SECONDS
+        runner.RUNNERS["claude"], runner.BACKOFF_SECONDS = flaky, (0, 0, 0)
+        try:
+            runner.run_task({"brief_path": str(repo / "b.md"), "result_path": str(repo / "r.json"),
+                             "cwd": str(repo)}, "claude")
+        finally:
+            runner.RUNNERS["claude"], runner.BACKOFF_SECONDS = old, old_backoff
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(load_json(repo / "r.json")["status"], "pass")
+
+    def test_only_one_runner_per_repo(self):
+        from forgeline import runner
+        from forgeline.util import FactoryError
+        make_repo("lock")
+        first = runner._repo_lock()
+        try:
+            with self.assertRaises(FactoryError) as ctx:
+                runner._repo_lock()
+            self.assertIn("already working on this repo", str(ctx.exception))
+        finally:
+            first.close()
+        runner._repo_lock().close()  # free again once the first runner is gone
+
+    def test_crashed_runner_lock_is_reclaimed_right_away(self):
+        make_repo("orphan")
+        add_ticket("Say hello")
+        job_id = trackers.pull()[0]["id"]
+        tasks = engine.dispatch(owner="runner:99999")
+        self.assertTrue(tasks)
+        engine.reclaim_orphans("runner:1")
+        again = engine.dispatch(owner="runner:1")
+        self.assertEqual([t["agent"] for t in again], [t["agent"] for t in tasks])
+        self.assertEqual(state.load(job_id)["lock"]["owner"], "runner:1")
+
+    def test_approve_comment_on_the_ticket_merges_without_a_terminal(self):
+        repo = make_repo("approve-comment")
+        t = add_ticket("Medium change")
+        job_id = trackers.pull()[0]["id"]
+        crew = Crew(risk="medium")
+        crew.run_until_idle()
+        job = state.load(job_id)
+        self.assertEqual((job["status"], job["paused_stage"]), ("awaiting_human", "merge"))
+        job["paused_at"] = "2000-01-01T00:00:00+00:00"
+        state.save(job)
+        ticket = load_json(repo / ".factory" / "tickets" / f"{t['key']}.json")
+        self.assertIn("/approve", ticket["comments"][-1]["text"])   # the pause comment says how
+        LocalTracker({}, config.project()["name"]).comment(t["key"], "LGTM")       # not an approval
+        self.assertEqual(trackers.check_approvals(), [])
+        LocalTracker({}, config.project()["name"]).comment(t["key"], "/approve looks good")
+        self.assertEqual(len(trackers.check_approvals()), 1)
+        crew.run_until_idle()
+        self.assertEqual(state.load(job_id)["status"], "complete")
