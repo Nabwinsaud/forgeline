@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/Nabwinsaud/forgeline/compare/create-forgeline-v0.2.0...create-forgeline-v0.3.0) (2026-12-02)
+
+
+### Features
+
+* a sturdier runner: retries, one runner per repo, budget cap, cheaper re-reviews, approve from the PR ([#52](https://github.com/Nabwinsaud/forgeline/issues/52)) ([a2f5153](https://github.com/Nabwinsaud/forgeline/commit/a2f51532a85835494582e1e6f7a2cede28050bb8))
+
 ## [0.2.0](https://github.com/Nabwinsaud/forgeline/compare/create-forgeline-v0.1.1...create-forgeline-v0.2.0) (2026-11-27)
 
 
