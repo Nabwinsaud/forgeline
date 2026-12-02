@@ -51,6 +51,7 @@ def pull(project_name: str | None = None) -> list[dict]:
     tracker = get(config.domain_config(proj)["tracker"], project_name)
     start = config.pipeline()["start"]
     check_answers(project_name)
+    check_approvals(project_name)
     created = []
     for ticket in tracker.list_ready():
         if state.find_by_ticket(project_name, ticket["tracker"], ticket["key"]):
@@ -75,7 +76,12 @@ def on_enter(job: dict, stage: str, reason: str) -> None:
             t.comment(job["ticket"]["key"], questions_comment(job))
             q["posted"] = True
         elif logical == "blocked":
-            t.comment(job["ticket"]["key"], f"Factory paused at `{job.get('paused_stage')}` ({stage}): {reason[:1500]}")
+            hint = ""
+            if job.get("paused_stage") == "merge" and stage == "awaiting_human":
+                hint = ("\n\nTo merge it: approve the PR, or comment `/approve` here or on the PR. "
+                        "The next `forgeline run` picks it up.")
+            t.comment(job["ticket"]["key"],
+                      f"Factory paused at `{job.get('paused_stage')}` ({stage}): {reason[:1500]}{hint}")
     except Exception as exc:  # tracker outages must not break the factory
         job.setdefault("warnings", []).append(f"tracker sync failed on {stage}: {exc}")
 
@@ -90,6 +96,38 @@ def questions_comment(job: dict) -> str:
     lines += ["", "Reply here and the job picks up where it stopped. "
               f"(Or from a terminal: forgeline answer {job['id']} \"...\")"]
     return "\n".join(lines)
+
+
+def check_approvals(project_name: str | None = None) -> list[dict]:
+    """A job waiting for merge approval resumes when someone approves where they already work: an
+    approving PR review, or a `/approve` comment on the PR or the ticket. No terminal needed."""
+    from . import engine, vcs
+    from .util import parse_time
+    approved = []
+    for job in state.all_jobs():
+        if job.get("status") != "awaiting_human" or job.get("paused_stage") != "merge" or job.get("paused_for"):
+            continue
+        if project_name and job["project"] != project_name:
+            continue
+        since_iso = job.get("paused_at") or (job["history"][-1]["finished_at"] if job["history"] else None)
+        if not since_iso:
+            continue
+        since = parse_time(since_iso)
+        try:
+            signals = list(vcs.get(job).approvals(job, since))
+            tracker = get_for(job)
+            if hasattr(tracker, "comments"):
+                signals += [{"by": c.get("author") or "ticket", "where": "ticket comment"}
+                            for c in tracker.comments(job["ticket"]["key"])
+                            if parse_time(c["at"]) > since and c.get("text", "").strip().lower().startswith("/approve")]
+        except Exception as exc:  # a tracker or GitHub hiccup just means we look again next time
+            job.setdefault("warnings", []).append(f"checking approvals failed: {exc}")
+            state.save(job)
+            continue
+        if signals:
+            s = signals[0]
+            approved.append(engine.human(job["id"], "approve", note=f"approved on {s['where']} by {s['by']}"))
+    return approved
 
 
 def check_answers(project_name: str | None = None) -> list[dict]:

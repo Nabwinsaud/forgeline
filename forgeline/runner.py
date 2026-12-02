@@ -10,6 +10,7 @@ stage says so. Real token usage and cost are captured from the runner's output.
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -116,6 +117,13 @@ class UsageLimit(FactoryError):
     pass
 
 
+# Errors from the model API or the network, not from the agent's work. Retried on the same attempt.
+TRANSIENT_RE = re.compile(r"(overloaded|internal server error|bad gateway|service unavailable|gateway timeout|"
+                          r"api error: 5\d\d|\b529\b|econnreset|etimedout|socket hang up|network error|"
+                          r"connection (reset|refused|error|closed))", re.I)
+BACKOFF_SECONDS = (30, 120, 300)
+
+
 def run_task(task: dict, runner: str) -> None:
     rcfg = config.factory_config().get("runner", {})
     role_text, tools = "", ""
@@ -128,9 +136,14 @@ def run_task(task: dict, runner: str) -> None:
         if skills:
             role_text = role_text.rstrip() + "\n\n" + skills
     prompt = Path(task["brief_path"]).read_text()
-    final, usage = RUNNERS[runner](task, prompt, role_text, tools, rcfg)
-
     result_path = Path(task["result_path"])
+    for wait in (*BACKOFF_SECONDS, None):
+        final, usage = RUNNERS[runner](task, prompt, role_text, tools, rcfg)
+        if result_path.exists() or _extract_json(final) or LIMIT_RE.search(final or ""):
+            break
+        if wait is None or not TRANSIENT_RE.search(final or ""):
+            break
+        time.sleep(wait)  # an API or network hiccup is not a failed attempt
     if result_path.exists():
         data = load_json(result_path)
     elif not _extract_json(final) and LIMIT_RE.search(final or ""):
@@ -172,18 +185,46 @@ def _safe(task, runner, log):
         write_json(Path(task["result_path"]), {"status": "fail", "summary": f"runner error: {e}"})
 
 
+def _repo_lock():
+    """One `forgeline run` per repo. The OS drops the lock if the process dies, so a crash never
+    leaves the repo locked."""
+    try:
+        import fcntl
+    except ImportError:  # shortcut: no lock on Windows, upgrade with msvcrt.locking if users need it
+        return None
+    path = config.state_dir() / "runner.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    f = path.open("a+")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        f.seek(0)
+        pid = f.read().strip() or "?"
+        f.close()
+        raise FactoryError(f"another `forgeline run` is already working on this repo (pid {pid}). "
+                           "Watch it with `forgeline watch`.")
+    f.seek(0)
+    f.truncate()
+    f.write(str(os.getpid()))
+    f.flush()
+    return f
+
+
 def loop(runner: str | None = None, once: bool = False, max_ticks: int = 500, poll_seconds: int = 60,
          pull: bool = True, log=None) -> None:
     log = log or (lambda m: print(m, flush=True))
     runner = runner or config.factory_config().get("runner", {}).get("default", "claude")
     if runner not in RUNNERS:
         raise FactoryError(f"unknown runner {runner}; choose {sorted(RUNNERS)}")
+    lock = _repo_lock()  # noqa: F841  held until this process exits
+    owner = f"runner:{os.getpid()}"
+    engine.reclaim_orphans(owner)
     if pull:
         for j in trackers.pull():
             log(f"enqueued {j['id']}: {j['ticket']['title']}")
     workers = config.factory_config().get("concurrency", 3)
     for _ in range(max_ticks):
-        tasks = engine.dispatch()
+        tasks = engine.dispatch(owner=owner)
         if not tasks:
             waiting = [j for j in state.all_jobs() if j["status"] == "active" and not j.get("lock")]
             if waiting and not once:

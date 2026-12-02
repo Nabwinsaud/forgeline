@@ -18,6 +18,8 @@ Three layers, later wins:
 | `policy.auto_merge_max_risk` | `none` · `low` · `medium` · `high`. New repos: `none` |
 | `policy.protected_paths` | globs that always require a human to merge |
 | `policy.rebase_before_merge` | default `true`. Before merging, rebase the job on the latest base (`origin/<base>` for github), re-run the gate on the new head, then merge. A conflict, or a gate that fails after the rebase, sends the job back to `build` with the details |
+| `policy.max_cost_usd` | default `10`. When a job has spent this much, it pauses before its next agent stage and asks. `forgeline human <job> approve` adds the same amount again. `0` turns the cap off |
+| `policy.rerun_only_failed_reviewers` | default `true`. When some reviewers request changes, the next review round only re-runs those reviewers (the gate still re-runs). If the approver or merge sent the job back, every reviewer runs again |
 | `hooks.profile` | `minimal` · `standard` · `strict` (see hooks.md) |
 | `models` | per-role model override, e.g. `{"backend-builder": "opus", "ux-reviewer": "haiku"}` |
 | `domain_reviewers` | `[{"name", "prompt": "reviewers/x.md", "model"}]`: run in parallel with the review stage |

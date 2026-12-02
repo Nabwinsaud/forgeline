@@ -22,7 +22,7 @@ await chmod(join(pkg, "dist", "cli.js"), 0o755);
 
 const engine = join(pkg, "engine");
 await rm(engine, { recursive: true, force: true });
-for (const dir of ["bin", "forgeline", "defaults", "templates", "rules"]) {
+for (const dir of ["bin", "forgeline", "agents", "skills", "defaults", "templates", "rules"]) {
   await cp(join(repo, dir), join(engine, dir), {
     recursive: true,
     filter: (src) => !src.includes("__pycache__"),

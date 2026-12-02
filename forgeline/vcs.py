@@ -59,6 +59,9 @@ class LocalVcs:
     def comment(self, job, text):
         pass  # no PR to comment on; results are in the job history
 
+    def approvals(self, job, since):
+        return []
+
 
 class GitHubVcs:
     def __init__(self, cfg, proj):
@@ -91,6 +94,22 @@ class GitHubVcs:
         run(["gh", "pr", "merge", n, "--repo", self.gh_repo, f"--{method}", "--delete-branch"])
         data = json.loads(run(["gh", "pr", "view", n, "--repo", self.gh_repo, "--json", "mergeCommit"]).stdout)
         return data["mergeCommit"]["oid"]
+
+    def approvals(self, job, since):
+        """Human sign-off on the PR after `since`: an approving review, or a comment starting /approve."""
+        from .util import parse_time
+        n = (job.get("pr") or {}).get("number")
+        if not n:
+            return []
+        data = json.loads(run(["gh", "pr", "view", str(n), "--repo", self.gh_repo, "--json", "reviews,comments"]).stdout)
+        out = [{"by": (r.get("author") or {}).get("login", "?"), "where": f"PR #{n} review"}
+               for r in data.get("reviews") or []
+               if r.get("state") == "APPROVED" and r.get("submittedAt") and parse_time(r["submittedAt"]) > since]
+        out += [{"by": (c.get("author") or {}).get("login", "?"), "where": f"PR #{n} comment"}
+                for c in data.get("comments") or []
+                if (c.get("body") or "").strip().lower().startswith("/approve")
+                and c.get("createdAt") and parse_time(c["createdAt"]) > since]
+        return out
 
     def comment(self, job, text):
         if job.get("pr", {}).get("number"):

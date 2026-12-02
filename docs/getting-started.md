@@ -98,6 +98,17 @@ tells the whole story: every stage, every agent's verdict and findings, rebases,
 approve, then stops at `awaiting_human`, because new repos start with auto-merge off. Review the PR and run
 `/forgeline:approve <job>`.
 
+You don't need a terminal to approve: approving the PR on GitHub, or commenting `/approve` on the PR or
+the ticket, works too. The next `forgeline run` sees it and merges.
+
+### When things go wrong
+
+- **Usage limit or API errors.** A usage-limit reply pauses the run without using an attempt; run again
+  after it resets. Overloaded or network errors are retried on the same attempt (after 30s, 2m, 5m).
+- **Two runners.** Only one `forgeline run` works on a repo at a time; a second one exits and tells you.
+  If a runner crashes, the next one takes over its jobs right away.
+- **Cost.** Each job pauses at `policy.max_cost_usd` (default $10) and asks before spending more.
+
 ### When the factory has questions
 
 If a ticket leaves open something that changes what gets built, intake (or the spec writer) asks

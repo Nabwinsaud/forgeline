@@ -25,6 +25,8 @@
     "require_all_reviewers_pass": true,
     "require_gate_on_head": true,
     "rebase_before_merge": true,
+    "rerun_only_failed_reviewers": true,
+    "max_cost_usd": 10,
     "protected_paths": ["**/migrations/**", ".github/workflows/**", "**/auth/**", "**/*.tf", ".factory/**"]
   },
 
