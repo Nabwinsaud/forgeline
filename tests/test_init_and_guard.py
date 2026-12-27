@@ -195,6 +195,7 @@ class InitTest(unittest.TestCase):
         for f in ("config.json", "checks.sh", "domain.md", ".gitignore"):
             self.assertTrue((repo / ".factory" / f).exists(), f)
         self.assertTrue((repo / ".claude" / "rules" / "forgeline" / "go").is_dir())
+        self.assertTrue((repo / ".claude" / "rules" / "forgeline" / "common" / "versioning.md").is_file())
         cfg = json.loads((repo / ".factory" / "config.json").read_text())
         self.assertEqual(cfg["policy"]["auto_merge_max_risk"], "none")  # safe by default
         self.assertEqual(cfg["areas"], {"backend": ["api/"]})

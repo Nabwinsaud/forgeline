@@ -8,7 +8,7 @@ and so does any human or assistant working in that repo with Claude Code.
 
 | Pack | Files | Included |
 |---|---|---|
-| `common` | coding-style, testing, security, git, agent-boundaries | always |
+| `common` | coding-style, testing, security, git, versioning, agent-boundaries | always |
 | `go` | coding-style, testing, security, sqlc | on request |
 | `typescript` | coding-style, react, testing, security | on request |
 | `python` | coding-style, testing, security | on request |

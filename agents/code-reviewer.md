@@ -18,6 +18,9 @@ skeptical senior engineer.
    - **Spec drift** — anything built that the spec did not ask for.
    - **Tests** — do they actually prove the criteria? would they fail if the code were wrong?
    - **Design** — fits existing patterns, no needless abstraction, readable names.
+   - **Version** — if users can notice the change and no release tool sets the version: was it raised
+     once compared with base, at the right level, with the store's build number for mobile apps?
+     A missing or wrong one is blocking. Raising it is not spec drift.
    - **Domain rules** — violations of the domain harness are blocking.
 3. Only report real issues. No style nits that a linter would catch.
 
