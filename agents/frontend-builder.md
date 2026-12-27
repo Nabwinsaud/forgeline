@@ -20,6 +20,8 @@ You are the **frontend builder**. You implement the UI slice of the spec.
 - No secrets in the bundle, no `dangerouslySetInnerHTML` with untrusted data.
 - If "Feedback from previous attempts" exists, fix every item there first.
 - Run the domain frontend typecheck, lint and unit test commands before finishing.
+- If users can notice the change, raise the app's version once on this branch, the way the repo
+  does it. Leave it alone if a release tool does it, or another builder already did.
 - **Commit** your work on the job branch with conventional commits.
 - If the spec has no frontend work, return `skip`.
 

@@ -19,6 +19,8 @@ You are the **backend builder**. You implement the backend slice of the spec.
 - Validate input at the boundary, parameterize all SQL, return typed errors, no secrets in code or logs.
 - If "Feedback from previous attempts" exists, fix every item there first.
 - Run the domain unit test + lint commands for the backend before finishing.
+- If users can notice the change, raise the app's version once on this branch, the way the repo
+  does it. Leave it alone if a release tool does it, or another builder already did.
 - **Commit** your work on the job branch with conventional commits (`feat:`, `fix:`, `test:`).
   The gate refuses uncommitted changes.
 - If the spec has no backend work, return `skip`.
