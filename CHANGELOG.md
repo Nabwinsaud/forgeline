@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/Nabwinsaud/forgeline/compare/v0.6.0...v0.7.0) (2026-12-27)
+
+
+### Features
+
+* **rules:** raise the app's version when users can notice a change ([#56](https://github.com/Nabwinsaud/forgeline/issues/56)) ([885074b](https://github.com/Nabwinsaud/forgeline/commit/885074bcc9eb2c228f5dc8dfb3249b6eac3c3642))
+
 ## [0.6.0](https://github.com/Nabwinsaud/forgeline/compare/v0.5.1...v0.6.0) (2026-12-02)
 
 
